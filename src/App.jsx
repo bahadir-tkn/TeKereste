@@ -167,6 +167,7 @@ const DRAFT_ORDER_ITEMS_KEY    = 'tekereste_draft_order_items_v1';
 const DRAFT_ORDER_PAID_KEY     = 'tekereste_draft_order_paid_v1';
 const DRAFT_KUTUR_INPUTS_KEY   = 'tekereste_draft_kutur_inputs_v1';
 const DRAFT_KUTUR_ITEMS_KEY    = 'tekereste_draft_kutur_items_v1';
+const DRAFT_KUTUR_WASTE_KEY    = 'tekereste_draft_kutur_waste_v1';
 
 const fromStorage = (key, fallback) => {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; }
@@ -725,18 +726,24 @@ function NewOrderView({ onSave, showToast, birimFiyat, onBirimFiyatChange }) {
 //  KUTUR HESAPLA VIEW  — List-based, with history persistence
 // ═══════════════════════════════════════════════════════════════════════════════
 
-function calcKuturItem(capN, boyN, adetN) {
+// Zayiat seçenekleri — varsayılan %20
+const WASTE_OPTIONS = [0.20, 0.25];
+const DEFAULT_WASTE = 0.20;
+const pct = rate => `%${Math.round(rate * 100)}`;
+
+function calcKuturItem(capN, boyN, adetN, wasteRate = DEFAULT_WASTE) {
   const volume    = Math.PI * Math.pow(capN / 200, 2) * boyN * adetN; // m³
   const volumeDm3 = volume * 1000;                                    // dm³
-  const waste     = volumeDm3 * 0.25;                                 // %25 zayiat (dm³)
-  const dese      = volumeDm3 * 0.75;                                 // net kalas desesi (dm³)
-  return { volume, volumeDm3, waste, dese };
+  const waste     = volumeDm3 * wasteRate;                            // zayiat (dm³)
+  const dese      = volumeDm3 * (1 - wasteRate);                      // net kalas desesi (dm³)
+  return { volume, volumeDm3, waste, dese, wasteRate };
 }
 
 function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
   const C = useTheme();
   const [inputs,    setInputs]    = usePersistentState(DRAFT_KUTUR_INPUTS_KEY, { cap: '', boy: '', adet: '' });
   const [items,     setItems]     = usePersistentState(DRAFT_KUTUR_ITEMS_KEY, []);
+  const [wasteRate, setWasteRate] = usePersistentState(DRAFT_KUTUR_WASTE_KEY, DEFAULT_WASTE);
   const [shakeForm, setShakeForm] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmDelId, setConfirmDelId] = useState(null);
@@ -745,6 +752,12 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
   const setCap  = v => setInputs(p => ({ ...p, cap:  v }));
   const setBoy  = v => setInputs(p => ({ ...p, boy:  v }));
   const setAdet = v => setInputs(p => ({ ...p, adet: v }));
+
+  // Changing waste rate recalculates every item in the current list
+  const handleWasteChange = rate => {
+    setWasteRate(rate);
+    setItems(prev => prev.map(i => ({ ...i, ...calcKuturItem(i.diameter, i.length, i.quantity, rate) })));
+  };
 
   // Two-tap confirmation for destructive actions
   const handleClear = () => {
@@ -763,7 +776,7 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
   const adetN = parseFloat(adet) || 0;
   const allFilled = capN > 0 && boyN > 0 && adetN > 0;
 
-  const preview     = allFilled ? calcKuturItem(capN, boyN, adetN) : null;
+  const preview     = allFilled ? calcKuturItem(capN, boyN, adetN, wasteRate) : null;
   const totalVolume = items.reduce((s, i) => s + i.volume, 0);
   const totalDese   = items.reduce((s, i) => s + i.dese,   0);
 
@@ -771,7 +784,7 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
 
   const handleAdd = () => {
     if (!allFilled) { triggerShake(); return; }
-    const calc = calcKuturItem(capN, boyN, adetN);
+    const calc = calcKuturItem(capN, boyN, adetN, wasteRate);
     setItems(prev => [{ id: uid(), diameter: capN, length: boyN, quantity: adetN, ...calc }, ...prev]);
     setInputs({ cap: '', boy: '', adet: '' });
   };
@@ -783,9 +796,11 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
       items: [...items],
       totalVolume: parseFloat(totalVolume.toFixed(3)),
       totalDese:   parseFloat(totalDese.toFixed(2)),
+      wasteRate,
     });
     setItems([]);
     setInputs({ cap: '', boy: '', adet: '' });
+    setWasteRate(DEFAULT_WASTE);
     showToast('Kutur hesabı kaydedildi!', 'success');
   };
 
@@ -806,6 +821,28 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
             <NumericInput id="ktr-adet" label="Adet" value={adet} onChange={setAdet} unit="ad" />
           </div>
 
+          {/* Zayiat seçimi */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-bold uppercase tracking-wider" style={{ color: C.textMed, letterSpacing: '0.08em' }}>Zayiat</span>
+            <div className="grid grid-cols-2 gap-2 rounded-xl p-1" style={{ backgroundColor: C.cardAlt, border: `1.5px solid ${C.border}` }}>
+              {WASTE_OPTIONS.map(rate => {
+                const active = rate === wasteRate;
+                return (
+                  <button key={rate} id={`btn-waste-${Math.round(rate * 100)}`} onClick={() => handleWasteChange(rate)}
+                    className="py-2.5 rounded-lg font-black text-lg btn-subtle"
+                    aria-pressed={active}
+                    style={{
+                      backgroundColor: active ? C.headerBg : 'transparent',
+                      color: active ? C.headerText : C.textMed,
+                      boxShadow: active ? '0 2px 8px rgba(0,0,0,0.2)' : 'none',
+                    }}>
+                    {pct(rate)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {preview && (
             <div className="rounded-xl px-4 py-3 slide-in flex items-center justify-between"
               style={{ backgroundColor: C.amberPale, border: `1.5px solid ${C.amber}30` }}>
@@ -814,7 +851,7 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
                 <span className="text-lg font-black" style={{ color: C.amber }}>{fmt(preview.volumeDm3, 2)} <span className="text-xs font-semibold" style={{ color: C.textLight }}>dm³</span></span>
               </div>
               <div className="flex flex-col items-end">
-                <span className="text-xs font-bold" style={{ color: C.textMed }}>Dese (%25 zayiat düşüldü)</span>
+                <span className="text-xs font-bold" style={{ color: C.textMed }}>Dese ({pct(wasteRate)} zayiat düşüldü)</span>
                 <span className="text-lg font-black" style={{ color: C.amber }}>{fmt(preview.dese, 2)} <span className="text-xs font-semibold" style={{ color: C.textLight }}>dm³</span></span>
               </div>
             </div>
@@ -872,7 +909,7 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
                   <div className="rounded-lg px-2 py-2 flex flex-col items-center gap-0.5"
                     style={{ backgroundColor: C.amberPale, border: `1px solid ${C.amber}25` }}>
                     <span className="text-xs font-bold uppercase tracking-wide" style={{ color: C.amber }}>Zayiat</span>
-                    <span className="font-black text-sm text-center" style={{ color: C.textDark }}>%25</span>
+                    <span className="font-black text-sm text-center" style={{ color: C.textDark }}>{pct(item.wasteRate ?? 0.25)}</span>
                     <span className="text-xs" style={{ color: C.textLight }}>-{fmt(item.waste ?? item.volume * 1000 * 0.25, 2)} dm³</span>
                   </div>
                   <div className="rounded-lg px-2 py-2 flex flex-col items-center gap-0.5"
@@ -905,7 +942,7 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
             <div>
               <p className="text-xs font-bold uppercase tracking-wider" style={{ color: C.textMed }}>Toplam Tahmini Kalas Desesi</p>
               <p className="text-3xl font-black mt-0.5" style={{ color: C.amber }}>{fmt(totalDese, 2)}</p>
-              <p className="text-xs mt-0.5" style={{ color: C.textLight }}>%25 zayiat düşülmüş net verim</p>
+              <p className="text-xs mt-0.5" style={{ color: C.textLight }}>{pct(wasteRate)} zayiat düşülmüş net verim</p>
             </div>
             <span className="text-xl font-black" style={{ color: C.textLight }}>dm³</span>
           </div>
@@ -933,6 +970,7 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
                     &nbsp;·&nbsp;
                     <span style={{ color: C.amber }}>{fmt(rec.totalDese || 0, 2)} dm³</span>
                   </p>
+                  <p className="text-xs mt-0.5" style={{ color: C.textLight }}>{pct(rec.wasteRate ?? 0.25)} zayiat</p>
                 </div>
                 <button onClick={() => handleHistoryDelete(rec.id)}
                   className="h-9 min-w-9 px-2 flex items-center justify-center gap-1 rounded-lg flex-shrink-0 btn-subtle text-xs font-bold"
