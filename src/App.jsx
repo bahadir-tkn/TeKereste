@@ -752,10 +752,11 @@ function NewOrderView({ onSave, showToast, birimFiyat, onBirimFiyatChange }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function calcKuturItem(capN, boyN, adetN) {
-  const volume = Math.PI * Math.pow(capN / 200, 2) * boyN * adetN;
-  const side   = Math.round(capN * 0.6 * 10) / 10;                 // cm, 1dp
-  const dese   = (side / 10) * (side / 10) * (boyN * 10) * adetN; // dm³
-  return { volume, side, dese };
+  const volume    = Math.PI * Math.pow(capN / 200, 2) * boyN * adetN; // m³
+  const volumeDm3 = volume * 1000;                                    // dm³
+  const waste     = volumeDm3 * 0.25;                                 // %25 zayiat (dm³)
+  const dese      = volumeDm3 * 0.75;                                 // net kalas desesi (dm³)
+  return { volume, volumeDm3, waste, dese };
 }
 
 function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
@@ -789,8 +790,8 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
     onKuturSave({
       id: uid(), date: new Date().toISOString(),
       items: [...items],
-      totalVolume: parseFloat(totalVolume.toFixed(2)),
-      totalDese:   Math.round(totalDese),
+      totalVolume: parseFloat(totalVolume.toFixed(3)),
+      totalDese:   parseFloat(totalDese.toFixed(2)),
     });
     setItems([]);
     setCap(''); setBoy(''); setAdet('');
@@ -819,11 +820,11 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
               style={{ backgroundColor: C.amberPale, border: `1.5px solid ${C.amber}30` }}>
               <div className="flex flex-col">
                 <span className="text-xs font-bold uppercase tracking-wide" style={{ color: C.textMed }}>Ön İzleme</span>
-                <span className="text-sm font-black" style={{ color: C.amber }}>{preview.volume.toFixed(1)} m³</span>
+                <span className="text-sm font-black" style={{ color: C.amber }}>{preview.volumeDm3.toFixed(2)} dm³</span>
               </div>
               <div className="flex flex-col items-end">
-                <span className="text-xs font-bold" style={{ color: C.textMed }}>{preview.side}×{preview.side} cm kalas</span>
-                <span className="text-sm font-black" style={{ color: C.amber }}>{preview.dese.toFixed(1)} dm³ dese</span>
+                <span className="text-xs font-bold" style={{ color: C.textMed }}>%25 zayiat düşüldü</span>
+                <span className="text-sm font-black" style={{ color: C.amber }}>{preview.dese.toFixed(2)} dm³ dese</span>
               </div>
             </div>
           )}
@@ -872,19 +873,19 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
                   <div className="rounded-lg px-2 py-2 flex flex-col items-center gap-0.5"
                     style={{ backgroundColor: `${C.green}0c`, border: `1px solid ${C.green}25` }}>
                     <span className="text-xs font-bold uppercase" style={{ color: C.green }}>Hacim</span>
-                    <span className="font-black text-sm text-center" style={{ color: C.textDark }}>{item.volume.toFixed(1)}</span>
+                    <span className="font-black text-sm text-center" style={{ color: C.textDark }}>{item.volume.toFixed(3)}</span>
                     <span className="text-xs" style={{ color: C.textLight }}>m³</span>
                   </div>
                   <div className="rounded-lg px-2 py-2 flex flex-col items-center gap-0.5"
                     style={{ backgroundColor: C.amberPale, border: `1px solid ${C.amber}25` }}>
-                    <span className="text-xs font-bold uppercase tracking-wide" style={{ color: C.amber }}>Kalas</span>
-                    <span className="font-black text-sm text-center" style={{ color: C.textDark }}>{item.side}×{item.side}</span>
-                    <span className="text-xs" style={{ color: C.textLight }}>cm</span>
+                    <span className="text-xs font-bold uppercase tracking-wide" style={{ color: C.amber }}>Zayiat</span>
+                    <span className="font-black text-sm text-center" style={{ color: C.textDark }}>%25</span>
+                    <span className="text-xs" style={{ color: C.textLight }}>-{(item.waste ?? item.volume * 1000 * 0.25).toFixed(2)} dm³</span>
                   </div>
                   <div className="rounded-lg px-2 py-2 flex flex-col items-center gap-0.5"
                     style={{ backgroundColor: C.cardAlt, border: `1px solid ${C.border}` }}>
                     <span className="text-xs font-bold uppercase tracking-wide" style={{ color: C.textMed }}>Dese</span>
-                    <span className="font-black text-sm text-center" style={{ color: C.textDark }}>{item.dese.toFixed(1)}</span>
+                    <span className="font-black text-sm text-center" style={{ color: C.textDark }}>{item.dese.toFixed(2)}</span>
                     <span className="text-xs" style={{ color: C.textLight }}>dm³</span>
                   </div>
                 </div>
@@ -902,7 +903,7 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
             style={{ background: `linear-gradient(135deg, ${C.green} 0%, ${C.greenLight} 100%)`, boxShadow: `0 6px 24px ${C.green}45` }}>
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-white opacity-70">Toplam Tomruk Hacmi</p>
-              <p className="text-3xl font-black text-white mt-1">{totalVolume.toFixed(1)}</p>
+              <p className="text-3xl font-black text-white mt-1">{totalVolume.toFixed(3)}</p>
             </div>
             <span className="text-xl font-black text-white opacity-75">m³</span>
           </div>
@@ -910,7 +911,8 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
             style={{ backgroundColor: C.amberPale, border: `1.5px solid ${C.amber}30` }}>
             <div>
               <p className="text-xs font-bold uppercase tracking-wider" style={{ color: C.textMed }}>Toplam Tahmini Kalas Desesi</p>
-              <p className="text-3xl font-black mt-0.5" style={{ color: C.amber }}>{totalDese.toFixed(1)}</p>
+              <p className="text-3xl font-black mt-0.5" style={{ color: C.amber }}>{totalDese.toFixed(2)}</p>
+              <p className="text-xs mt-0.5" style={{ color: C.textLight }}>%25 zayiat düşülmüş net verim</p>
             </div>
             <span className="text-xl font-black" style={{ color: C.textLight }}>dm³</span>
           </div>
@@ -934,9 +936,9 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
                   <p className="text-xs font-semibold" style={{ color: C.textLight }}>{fmtDate(rec.date)}</p>
                   <p className="font-bold text-base mt-0.5" style={{ color: C.textDark }}>
                     {rec.items.length} kalem &nbsp;·&nbsp;
-                    <span style={{ color: C.green }}>{rec.totalVolume.toFixed(1)} m³</span>
+                    <span style={{ color: C.green }}>{(rec.totalVolume || 0).toFixed(3)} m³</span>
                     &nbsp;·&nbsp;
-                    <span style={{ color: C.amber }}>{(rec.totalDese || 0).toFixed(1)} dm³</span>
+                    <span style={{ color: C.amber }}>{(rec.totalDese || 0).toFixed(2)} dm³</span>
                   </p>
                 </div>
                 <button onClick={() => onKuturDelete(rec.id)}
