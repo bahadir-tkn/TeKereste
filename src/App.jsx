@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, createContext, useContext } from 'react';
+import { useState, useEffect, useCallback, useRef, createContext, useContext } from 'react';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  THEME DEFINITIONS  (3 palettes)
@@ -158,51 +158,42 @@ const ORDERS_KEY      = 'tekereste_orders_v2';
 const KUTUR_KEY       = 'tekereste_kutur_v1';
 const THEME_KEY       = 'tekereste_theme_v1';
 const BIRIM_FIYAT_KEY = 'tekereste_birim_fiyat_v1';
+const LAST_BACKUP_KEY = 'tekereste_last_backup_v1';
+
+// Yarım kalan işler (taslak) — sekme değişince / sayfa yenilenince kaybolmasın
+const DRAFT_ORDER_CUSTOMER_KEY = 'tekereste_draft_order_customer_v1';
+const DRAFT_ORDER_DIMS_KEY     = 'tekereste_draft_order_dims_v1';
+const DRAFT_ORDER_ITEMS_KEY    = 'tekereste_draft_order_items_v1';
+const DRAFT_ORDER_PAID_KEY     = 'tekereste_draft_order_paid_v1';
+const DRAFT_KUTUR_INPUTS_KEY   = 'tekereste_draft_kutur_inputs_v1';
+const DRAFT_KUTUR_ITEMS_KEY    = 'tekereste_draft_kutur_items_v1';
 
 const fromStorage = (key, fallback) => {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; }
   catch { return fallback; }
 };
-const toStorage = (key, val) => localStorage.setItem(key, JSON.stringify(val));
+const toStorage = (key, val) => {
+  try { localStorage.setItem(key, JSON.stringify(val)); }
+  catch { /* depolama dolu veya kapalı — uygulama çalışmaya devam etsin */ }
+};
 
-// ═══════════════════════════════════════════════════════════════════════════════
-//  SVG BRAND ICONS  (geometry-computed)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function SawBladeIcon({ size = 28 }) {
-  const C = useTheme();
-  const cx = 24, cy = 24, n = 14, outerR = 21.5, innerR = 15.5;
-  const pts = [];
-  for (let i = 0; i < n; i++) {
-    const p = (frac, r) => {
-      const a = (frac / n) * 2 * Math.PI - Math.PI / 2;
-      return `${(cx + r * Math.cos(a)).toFixed(2)},${(cy + r * Math.sin(a)).toFixed(2)}`;
-    };
-    pts.push(p(i, innerR), p(i + 0.38, outerR), p(i + 0.62, outerR), p(i + 1, innerR));
-  }
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
-      <polygon points={pts.join(' ')} fill={C.headerText} />
-      <circle cx="24" cy="24" r="5.5" fill="none" stroke={C.headerText} strokeWidth="2.5" />
-      <circle cx="24" cy="24" r="2.5" fill={C.headerText} />
-    </svg>
-  );
+// State that is saved to localStorage on every change
+function usePersistentState(key, initial) {
+  const [val, setVal] = useState(() => fromStorage(key, initial));
+  useEffect(() => { toStorage(key, val); }, [key, val]);
+  return [val, setVal];
 }
 
-function LogSectionIcon({ size = 28 }) {
-  const C = useTheme();
-  const col = C.headerText;
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
-      <ellipse cx="24" cy="25" rx="21"   ry="18"   fill={col} fillOpacity="0.12" stroke={col} strokeWidth="2" />
-      <ellipse cx="24" cy="25" rx="14.5" ry="12"   fill="none" stroke={col} strokeWidth="1.8" />
-      <ellipse cx="24" cy="25" rx="8.5"  ry="7"    fill="none" stroke={col} strokeWidth="1.5" />
-      <ellipse cx="24" cy="25" rx="3.5"  ry="3"    fill={col} fillOpacity="0.5" />
-      <path d="M 3.5 25 Q 13.5 16 24 25 Q 34.5 34 44.5 25" stroke={col} strokeWidth="0.9" fill="none" opacity="0.35" />
-      <path d="M 3.5 25 Q 13.5 34 24 25 Q 34.5 16 44.5 25" stroke={col} strokeWidth="0.9" fill="none" opacity="0.35" />
-    </svg>
-  );
-}
+// Show a plain number with Turkish decimal comma (2.5 → 2,5). Display only.
+const num = (n) => String(n ?? '').replace('.', ',');
+
+// Normalise typed decimal: comma → dot, digits + single dot only
+const normalizeDecimal = (raw) => {
+  let v = String(raw).replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  const i = v.indexOf('.');
+  if (i !== -1) v = v.slice(0, i + 1) + v.slice(i + 1).replace(/\./g, '');
+  return v;
+};
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  TAB & UTILITY ICONS
@@ -247,10 +238,8 @@ const IconUser        = () => <svg viewBox="0 0 24 24" fill="none" stroke="curre
 const IconPhone       = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="w-4 h-4"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 014.69 13a19.79 19.79 0 01-3.07-8.67A2 2 0 013.6 2.18h3a2 2 0 012 1.72c.2.97.48 1.9.7 2.81a2 2 0 01-.45 2.11L7.91 9.91a16 16 0 006.16 6.16l1.02-.99a2 2 0 012.11-.45c.91.22 1.84.5 2.81.7A2 2 0 0122 16.92z"/></svg>;
 const IconChevronDown = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="w-4 h-4"><polyline points="6 9 12 15 18 9"/></svg>;
 const IconCube        = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="w-5 h-5"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>;
-const IconEdit        = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="w-4 h-4"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4z"/></svg>;
 const IconCheck       = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="w-4 h-4"><polyline points="20 6 9 17 4 12"/></svg>;
 const IconTag         = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="w-5 h-5"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>;
-const IconLog         = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="w-5 h-5"><ellipse cx="12" cy="12.5" rx="10" ry="8.5"/><ellipse cx="12" cy="12.5" rx="6.5" ry="5.5"/><ellipse cx="12" cy="12.5" rx="3" ry="2.5"/><ellipse cx="12" cy="12.5" rx="1" ry="0.9" fill="currentColor"/></svg>;
 
 const IconPalette = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
@@ -317,8 +306,8 @@ function NumericInput({ id, label, value, onChange, unit = '', placeholder = '0'
       {label && <label htmlFor={id} className="text-xs font-bold uppercase tracking-wider" style={{ color: C.textMed, letterSpacing: '0.08em' }}>{label}</label>}
       <div className="relative">
         <input
-          id={id} type="number" inputMode="decimal" pattern="[0-9]*"
-          value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
+          id={id} type="text" inputMode="decimal" autoComplete="off"
+          value={num(value)} onChange={e => onChange(normalizeDecimal(e.target.value))} placeholder={placeholder}
           className="w-full text-2xl font-black rounded-xl outline-none input-modern"
           style={{
             backgroundColor: C.inputBg,
@@ -361,22 +350,6 @@ function StyledTextInput({ id, label, value, onChange, placeholder = '', type = 
         />
       </div>
     </div>
-  );
-}
-
-function GreenButton({ id, onClick, children, disabled = false }) {
-  const C = useTheme();
-  return (
-    <button id={id} onClick={onClick} disabled={disabled}
-      className="w-full flex items-center justify-center gap-2.5 rounded-xl font-bold text-lg text-white btn-modern"
-      style={{
-        backgroundColor: disabled ? C.textFaint : C.green,
-        padding: '14px 20px',
-        cursor: disabled ? 'not-allowed' : 'pointer',
-        boxShadow: disabled ? 'none' : `0 4px 14px ${C.green}40`,
-      }}>
-      {children}
-    </button>
   );
 }
 
@@ -517,12 +490,12 @@ function BrandHeader({ themeId, onThemeChange }) {
 
 function NewOrderView({ onSave, showToast, birimFiyat, onBirimFiyatChange }) {
   const C = useTheme();
-  const [customer,  setCustomer]  = useState({ name: '', surname: '', phone: '' });
-  const [dims,      setDims]      = useState({ thickness: '', width: '', length: '', quantity: '' });
-  const [items,     setItems]     = useState([]);
+  const [customer,  setCustomer]  = usePersistentState(DRAFT_ORDER_CUSTOMER_KEY, { name: '', surname: '', phone: '' });
+  const [dims,      setDims]      = usePersistentState(DRAFT_ORDER_DIMS_KEY, { thickness: '', width: '', length: '', quantity: '' });
+  const [items,     setItems]     = usePersistentState(DRAFT_ORDER_ITEMS_KEY, []);
   const [shakeForm, setShakeForm] = useState(false);
   const [shakeCust, setShakeCust] = useState(false);
-  const [isPaid,    setIsPaid]    = useState(true);
+  const [isPaid,    setIsPaid]    = usePersistentState(DRAFT_ORDER_PAID_KEY, true);
 
   const setCust = key => val => setCustomer(p => ({ ...p, [key]: val }));
   const setDim  = key => val => setDims(p => ({ ...p, [key]: val }));
@@ -552,6 +525,7 @@ function NewOrderView({ onSave, showToast, birimFiyat, onBirimFiyatChange }) {
   const handleSave = () => {
     if (!customer.name.trim() || !customer.surname.trim()) { triggerShake(setShakeCust); showToast('Ad ve Soyad alanları zorunludur!', 'error'); return; }
     if (items.length === 0) { showToast('Sipariş listesi boş! Ürün ekleyin.', 'error'); return; }
+    if (birimN <= 0) { showToast('Birim fiyat girilmemiş!', 'error'); return; }
     onSave({
       id: uid(), date: new Date().toISOString(), status: 'pending',
       customer: { ...customer }, items: [...items],
@@ -588,7 +562,7 @@ function NewOrderView({ onSave, showToast, birimFiyat, onBirimFiyatChange }) {
               style={{ backgroundColor: C.amberPale, border: `1.5px solid ${C.amber}30` }}>
               <span className="text-sm font-semibold" style={{ color: C.textMed }}>Ön İzleme:</span>
               <span className="text-xl font-black" style={{ color: C.amber }}>
-                {previewVol.toFixed(1)} <span className="text-sm font-semibold" style={{ color: C.textLight }}>dm³</span>
+                {fmt(previewVol, 1)} <span className="text-sm font-semibold" style={{ color: C.textLight }}>dm³</span>
               </span>
             </div>
           )}
@@ -619,13 +593,13 @@ function NewOrderView({ onSave, showToast, birimFiyat, onBirimFiyatChange }) {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-base leading-tight" style={{ color: C.textDark }}>
-                    {item.thickness}×{item.width}<span className="font-normal text-sm" style={{ color: C.textLight }}> cm</span>
+                    {num(item.thickness)}×{num(item.width)}<span className="font-normal text-sm" style={{ color: C.textLight }}> cm</span>
                     <span className="mx-1 text-sm" style={{ color: C.textFaint }}>×</span>
-                    {item.length}<span className="font-normal text-sm" style={{ color: C.textLight }}> m</span>
-                    <span className="ml-2 font-semibold text-sm" style={{ color: C.textMed }}>× {item.quantity} ad</span>
+                    {num(item.length)}<span className="font-normal text-sm" style={{ color: C.textLight }}> m</span>
+                    <span className="ml-2 font-semibold text-sm" style={{ color: C.textMed }}>× {num(item.quantity)} ad</span>
                   </p>
                   <p className="font-black text-lg mt-0.5" style={{ color: C.amber }}>
-                    {item.volume.toFixed(1)} <span className="text-sm font-semibold ml-0.5" style={{ color: C.textLight }}>dm³</span>
+                    {fmt(item.volume, 1)} <span className="text-sm font-semibold ml-0.5" style={{ color: C.textLight }}>dm³</span>
                   </p>
                 </div>
                 <button onClick={() => setItems(p => p.filter(i => i.id !== item.id))}
@@ -698,16 +672,16 @@ function NewOrderView({ onSave, showToast, birimFiyat, onBirimFiyatChange }) {
           <div>
             <p className="text-xs font-bold uppercase tracking-wider" style={{ color: C.textMed }}>Toplam Hacim</p>
             <p className="text-xl font-black mt-0.5" style={{ color: C.textDark }}>
-              {totalVol.toFixed(1)} <span className="text-sm font-semibold" style={{ color: C.textLight }}>dm³</span>
+              {fmt(totalVol, 1)} <span className="text-sm font-semibold" style={{ color: C.textLight }}>dm³</span>
             </p>
             <p className="text-xs mt-0.5" style={{ color: C.textFaint }}>
-              ≈ <span className="font-bold">{roundedVolDm3.toFixed(1)}</span> dm³ (yuvarlandı)
+              ≈ <span className="font-bold">{fmt(roundedVolDm3, 0)}</span> dm³ (yuvarlandı)
             </p>
           </div>
           <div className="text-right">
             <p className="text-xs font-bold uppercase tracking-wider" style={{ color: C.textMed }}>Hesap</p>
             <p className="text-sm font-semibold mt-0.5" style={{ color: C.textMed }}>
-              {roundedVolDm3} × {birimN}
+              {fmt(roundedVolDm3, 0)} × {num(birimN)}
             </p>
             <p className="text-xs" style={{ color: C.textFaint }}>TL/dm³</p>
           </div>
@@ -761,11 +735,28 @@ function calcKuturItem(capN, boyN, adetN) {
 
 function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
   const C = useTheme();
-  const [cap,       setCap]       = useState('');
-  const [boy,       setBoy]       = useState('');
-  const [adet,      setAdet]      = useState('');
-  const [items,     setItems]     = useState([]);
+  const [inputs,    setInputs]    = usePersistentState(DRAFT_KUTUR_INPUTS_KEY, { cap: '', boy: '', adet: '' });
+  const [items,     setItems]     = usePersistentState(DRAFT_KUTUR_ITEMS_KEY, []);
   const [shakeForm, setShakeForm] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmDelId, setConfirmDelId] = useState(null);
+
+  const { cap, boy, adet } = inputs;
+  const setCap  = v => setInputs(p => ({ ...p, cap:  v }));
+  const setBoy  = v => setInputs(p => ({ ...p, boy:  v }));
+  const setAdet = v => setInputs(p => ({ ...p, adet: v }));
+
+  // Two-tap confirmation for destructive actions
+  const handleClear = () => {
+    if (confirmClear) { setItems([]); setConfirmClear(false); return; }
+    setConfirmClear(true);
+    setTimeout(() => setConfirmClear(false), 3200);
+  };
+  const handleHistoryDelete = id => {
+    if (confirmDelId === id) { onKuturDelete(id); setConfirmDelId(null); return; }
+    setConfirmDelId(id);
+    setTimeout(() => setConfirmDelId(cur => (cur === id ? null : cur)), 3200);
+  };
 
   const capN  = parseFloat(cap)  || 0;
   const boyN  = parseFloat(boy)  || 0;
@@ -782,7 +773,7 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
     if (!allFilled) { triggerShake(); return; }
     const calc = calcKuturItem(capN, boyN, adetN);
     setItems(prev => [{ id: uid(), diameter: capN, length: boyN, quantity: adetN, ...calc }, ...prev]);
-    setCap(''); setBoy(''); setAdet('');
+    setInputs({ cap: '', boy: '', adet: '' });
   };
 
   const handleSaveList = () => {
@@ -794,7 +785,7 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
       totalDese:   parseFloat(totalDese.toFixed(2)),
     });
     setItems([]);
-    setCap(''); setBoy(''); setAdet('');
+    setInputs({ cap: '', boy: '', adet: '' });
     showToast('Kutur hesabı kaydedildi!', 'success');
   };
 
@@ -820,11 +811,11 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
               style={{ backgroundColor: C.amberPale, border: `1.5px solid ${C.amber}30` }}>
               <div className="flex flex-col">
                 <span className="text-xs font-bold uppercase tracking-wide" style={{ color: C.textMed }}>Ön İzleme</span>
-                <span className="text-sm font-black" style={{ color: C.amber }}>{preview.volumeDm3.toFixed(2)} dm³</span>
+                <span className="text-lg font-black" style={{ color: C.amber }}>{fmt(preview.volumeDm3, 2)} <span className="text-xs font-semibold" style={{ color: C.textLight }}>dm³</span></span>
               </div>
               <div className="flex flex-col items-end">
-                <span className="text-xs font-bold" style={{ color: C.textMed }}>%25 zayiat düşüldü</span>
-                <span className="text-sm font-black" style={{ color: C.amber }}>{preview.dese.toFixed(2)} dm³ dese</span>
+                <span className="text-xs font-bold" style={{ color: C.textMed }}>Dese (%25 zayiat düşüldü)</span>
+                <span className="text-lg font-black" style={{ color: C.amber }}>{fmt(preview.dese, 2)} <span className="text-xs font-semibold" style={{ color: C.textLight }}>dm³</span></span>
               </div>
             </div>
           )}
@@ -846,9 +837,11 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
         <Card>
           <div className="flex items-center justify-between mb-3">
             <SectionLabel style={{ marginBottom: 0 }}>Tomruk Listesi — {items.length} kalem</SectionLabel>
-            <button onClick={() => setItems([])}
+            <button onClick={handleClear}
               className="text-xs font-bold px-3 py-1.5 rounded-lg btn-subtle"
-              style={{ backgroundColor: `${C.red}12`, color: C.red }}>Temizle</button>
+              style={{ backgroundColor: confirmClear ? C.red : `${C.red}12`, color: confirmClear ? '#fff' : C.red }}>
+              {confirmClear ? 'Emin misin?' : 'Temizle'}
+            </button>
           </div>
           <div className="flex flex-col gap-3">
             {items.map((item, idx) => (
@@ -859,8 +852,8 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
                     style={{ backgroundColor: C.tagBg, color: C.tagText }}>#{items.length - idx}</div>
                   <div className="flex-1">
                     <p className="font-bold text-base" style={{ color: C.textDark }}>
-                      ⌀{item.diameter} cm × {item.length} m
-                      <span className="ml-2 font-semibold text-sm" style={{ color: C.textMed }}>× {item.quantity} ad</span>
+                      ⌀{num(item.diameter)} cm × {num(item.length)} m
+                      <span className="ml-2 font-semibold text-sm" style={{ color: C.textMed }}>× {num(item.quantity)} ad</span>
                     </p>
                   </div>
                   <button onClick={() => setItems(p => p.filter(i => i.id !== item.id))}
@@ -873,19 +866,19 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
                   <div className="rounded-lg px-2 py-2 flex flex-col items-center gap-0.5"
                     style={{ backgroundColor: `${C.green}0c`, border: `1px solid ${C.green}25` }}>
                     <span className="text-xs font-bold uppercase" style={{ color: C.green }}>Hacim</span>
-                    <span className="font-black text-sm text-center" style={{ color: C.textDark }}>{item.volume.toFixed(3)}</span>
+                    <span className="font-black text-sm text-center" style={{ color: C.textDark }}>{fmt(item.volume, 3)}</span>
                     <span className="text-xs" style={{ color: C.textLight }}>m³</span>
                   </div>
                   <div className="rounded-lg px-2 py-2 flex flex-col items-center gap-0.5"
                     style={{ backgroundColor: C.amberPale, border: `1px solid ${C.amber}25` }}>
                     <span className="text-xs font-bold uppercase tracking-wide" style={{ color: C.amber }}>Zayiat</span>
                     <span className="font-black text-sm text-center" style={{ color: C.textDark }}>%25</span>
-                    <span className="text-xs" style={{ color: C.textLight }}>-{(item.waste ?? item.volume * 1000 * 0.25).toFixed(2)} dm³</span>
+                    <span className="text-xs" style={{ color: C.textLight }}>-{fmt(item.waste ?? item.volume * 1000 * 0.25, 2)} dm³</span>
                   </div>
                   <div className="rounded-lg px-2 py-2 flex flex-col items-center gap-0.5"
                     style={{ backgroundColor: C.cardAlt, border: `1px solid ${C.border}` }}>
                     <span className="text-xs font-bold uppercase tracking-wide" style={{ color: C.textMed }}>Dese</span>
-                    <span className="font-black text-sm text-center" style={{ color: C.textDark }}>{item.dese.toFixed(2)}</span>
+                    <span className="font-black text-sm text-center" style={{ color: C.textDark }}>{fmt(item.dese, 2)}</span>
                     <span className="text-xs" style={{ color: C.textLight }}>dm³</span>
                   </div>
                 </div>
@@ -903,7 +896,7 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
             style={{ background: `linear-gradient(135deg, ${C.green} 0%, ${C.greenLight} 100%)`, boxShadow: `0 6px 24px ${C.green}45` }}>
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-white opacity-70">Toplam Tomruk Hacmi</p>
-              <p className="text-3xl font-black text-white mt-1">{totalVolume.toFixed(3)}</p>
+              <p className="text-3xl font-black text-white mt-1">{fmt(totalVolume, 3)}</p>
             </div>
             <span className="text-xl font-black text-white opacity-75">m³</span>
           </div>
@@ -911,7 +904,7 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
             style={{ backgroundColor: C.amberPale, border: `1.5px solid ${C.amber}30` }}>
             <div>
               <p className="text-xs font-bold uppercase tracking-wider" style={{ color: C.textMed }}>Toplam Tahmini Kalas Desesi</p>
-              <p className="text-3xl font-black mt-0.5" style={{ color: C.amber }}>{totalDese.toFixed(2)}</p>
+              <p className="text-3xl font-black mt-0.5" style={{ color: C.amber }}>{fmt(totalDese, 2)}</p>
               <p className="text-xs mt-0.5" style={{ color: C.textLight }}>%25 zayiat düşülmüş net verim</p>
             </div>
             <span className="text-xl font-black" style={{ color: C.textLight }}>dm³</span>
@@ -936,15 +929,20 @@ function KuturView({ kuturHistory, onKuturSave, onKuturDelete, showToast }) {
                   <p className="text-xs font-semibold" style={{ color: C.textLight }}>{fmtDate(rec.date)}</p>
                   <p className="font-bold text-base mt-0.5" style={{ color: C.textDark }}>
                     {rec.items.length} kalem &nbsp;·&nbsp;
-                    <span style={{ color: C.green }}>{(rec.totalVolume || 0).toFixed(3)} m³</span>
+                    <span style={{ color: C.green }}>{fmt(rec.totalVolume || 0, 3)} m³</span>
                     &nbsp;·&nbsp;
-                    <span style={{ color: C.amber }}>{(rec.totalDese || 0).toFixed(2)} dm³</span>
+                    <span style={{ color: C.amber }}>{fmt(rec.totalDese || 0, 2)} dm³</span>
                   </p>
                 </div>
-                <button onClick={() => onKuturDelete(rec.id)}
-                  className="w-9 h-9 flex items-center justify-center rounded-lg flex-shrink-0 btn-subtle"
-                  style={{ backgroundColor: `${C.red}12`, color: C.red }}>
+                <button onClick={() => handleHistoryDelete(rec.id)}
+                  className="h-9 min-w-9 px-2 flex items-center justify-center gap-1 rounded-lg flex-shrink-0 btn-subtle text-xs font-bold"
+                  style={{
+                    backgroundColor: confirmDelId === rec.id ? C.red : `${C.red}12`,
+                    color: confirmDelId === rec.id ? '#fff' : C.red,
+                  }}
+                  aria-label="Kaydı sil">
                   <IconTrash />
+                  {confirmDelId === rec.id && 'Sil?'}
                 </button>
               </div>
             ))}
@@ -1034,7 +1032,7 @@ function OrderCard({ order, onDelete, onComplete, onTogglePaid, showToast }) {
               {fmtPrice(order.totalPrice)} TL
             </p>
           )}
-          <p className="text-xs" style={{ color: C.textLight }}>{order.totalVolume.toFixed(1)} dm³</p>
+          <p className="text-xs" style={{ color: C.textLight }}>{fmt(order.totalVolume, 1)} dm³</p>
         </div>
         <span style={{
           color: C.textFaint,
@@ -1088,15 +1086,15 @@ function OrderCard({ order, onDelete, onComplete, onTogglePaid, showToast }) {
                 <PlankIcon />
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-base" style={{ color: C.textDark }}>
-                    {item.thickness}×{item.width}
+                    {num(item.thickness)}×{num(item.width)}
                     <span className="font-normal text-sm" style={{ color: C.textLight }}> cm</span>
                     <span className="mx-1" style={{ color: C.textFaint }}>×</span>
-                    {item.length}<span className="font-normal text-sm" style={{ color: C.textLight }}> m</span>
-                    <span className="ml-2 font-semibold text-sm" style={{ color: C.textMed }}>× {item.quantity} ad</span>
+                    {num(item.length)}<span className="font-normal text-sm" style={{ color: C.textLight }}> m</span>
+                    <span className="ml-2 font-semibold text-sm" style={{ color: C.textMed }}>× {num(item.quantity)} ad</span>
                   </p>
                 </div>
                 <p className="font-black text-base flex-shrink-0" style={{ color: C.amber }}>
-                  {item.volume.toFixed(1)} <span className="text-xs font-normal" style={{ color: C.textLight }}>dm³</span>
+                  {fmt(item.volume, 1)} <span className="text-xs font-normal" style={{ color: C.textLight }}>dm³</span>
                 </p>
               </div>
             ))}
@@ -1105,11 +1103,11 @@ function OrderCard({ order, onDelete, onComplete, onTogglePaid, showToast }) {
           <div className="rounded-xl p-3.5 flex flex-col gap-2.5" style={{ backgroundColor: C.cardAlt, border: `1px solid ${C.border}` }}>
             <div className="flex justify-between text-sm">
               <span style={{ color: C.textLight }}>Birim Fiyat</span>
-              <span className="font-bold" style={{ color: C.textDark }}>{order.birimFiyat ?? order.multiplier ?? '-'} TL/m³</span>
+              <span className="font-bold" style={{ color: C.textDark }}>{num(order.birimFiyat ?? order.multiplier ?? '-')} TL/dm³</span>
             </div>
             <div className="flex justify-between text-sm">
               <span style={{ color: C.textLight }}>Toplam Hacim</span>
-              <span className="font-bold" style={{ color: C.textDark }}>{order.totalVolume.toFixed(1)} dm³</span>
+              <span className="font-bold" style={{ color: C.textDark }}>{fmt(order.totalVolume, 1)} dm³</span>
             </div>
             <div className="divider-gradient" style={{ '--divider-color': C.border }} />
             <div className="flex justify-between">
@@ -1144,7 +1142,7 @@ function OrderCard({ order, onDelete, onComplete, onTogglePaid, showToast }) {
   );
 }
 
-function HistoryView({ orders, onDelete, onComplete, onTogglePaid, showToast }) {
+function HistoryView({ orders, onDelete, onComplete, onTogglePaid, showToast, onExport, onImport, lastBackup }) {
   const C = useTheme();
 
   const pending   = orders.filter(o => (o.status ?? 'pending') === 'pending');
@@ -1216,7 +1214,41 @@ function HistoryView({ orders, onDelete, onComplete, onTogglePaid, showToast }) 
           )}
         </>
       )}
+
+      <BackupCard onExport={onExport} onImport={onImport} lastBackup={lastBackup} />
     </div>
+  );
+}
+
+// ─── Yedekleme — veriler sadece bu cihazda durduğu için dosyaya yedek ────────
+function BackupCard({ onExport, onImport, lastBackup }) {
+  const C = useTheme();
+  const fileRef = useRef(null);
+
+  return (
+    <Card className="mt-4">
+      <SectionLabel icon={<IconSave />}>Yedekleme</SectionLabel>
+      <p className="text-sm mb-1" style={{ color: C.textMed }}>
+        Siparişler ve kutur kayıtları sadece bu telefonda saklanır. Telefon değişirse ya da tarayıcı verisi silinirse kaybolmaması için ara sıra yedek alın.
+      </p>
+      <p className="text-xs font-semibold mb-4" style={{ color: lastBackup ? C.textLight : C.red }}>
+        {lastBackup ? `Son yedek: ${fmtDate(lastBackup)}` : 'Henüz yedek alınmadı.'}
+      </p>
+      <div className="grid grid-cols-2 gap-2.5">
+        <button id="btn-backup-export" onClick={onExport}
+          className="py-3.5 rounded-xl font-bold text-base btn-modern text-white"
+          style={{ backgroundColor: C.green, boxShadow: `0 4px 14px ${C.green}40` }}>
+          Yedek Al
+        </button>
+        <button id="btn-backup-import" onClick={() => fileRef.current?.click()}
+          className="py-3.5 rounded-xl font-bold text-base btn-modern"
+          style={{ backgroundColor: C.cardAlt, color: C.textDark, border: `1.5px solid ${C.border}` }}>
+          Yedekten Yükle
+        </button>
+      </div>
+      <input ref={fileRef} id="input-backup-file" type="file" accept="application/json,.json" className="hidden"
+        onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onImport(f); }} />
+    </Card>
   );
 }
 
@@ -1298,7 +1330,7 @@ function SplashScreen({ fading }) {
       style={{
         background: C.headerBg,
         opacity: fading ? 0 : 1,
-        transition: 'opacity 0.8s cubic-bezier(0.4, 0, 0.2, 1)',
+        transition: 'opacity 0.6s cubic-bezier(0.4, 0, 0.2, 1)',
         pointerEvents: fading ? 'none' : 'auto',
       }}
     >
@@ -1338,6 +1370,7 @@ export default function App() {
   const [kuturHistory, setKuturHistory] = useState(() => fromStorage(KUTUR_KEY, []));
   const [birimFiyat,   setBirimFiyat]   = useState(() => fromStorage(BIRIM_FIYAT_KEY, '5000'));
   const [themeId,      setThemeId]      = useState(() => fromStorage(THEME_KEY, 'wood'));
+  const [lastBackup,   setLastBackup]   = useState(() => fromStorage(LAST_BACKUP_KEY, null));
   const [toast,        setToast]        = useState(null);
   const [showSplash,   setShowSplash]   = useState(true);
   const [splashFading, setSplashFading] = useState(false);
@@ -1346,8 +1379,8 @@ export default function App() {
 
   // Splash timing
   useEffect(() => {
-    const fadeTimer = setTimeout(() => setSplashFading(true), 2000);
-    const hideTimer = setTimeout(() => setShowSplash(false),  2700);
+    const fadeTimer = setTimeout(() => setSplashFading(true), 900);
+    const hideTimer = setTimeout(() => setShowSplash(false),  1600);
     return () => { clearTimeout(fadeTimer); clearTimeout(hideTimer); };
   }, []);
 
@@ -1370,8 +1403,9 @@ export default function App() {
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type, id: uid() });
   }, []);
+  const closeToast = useCallback(() => setToast(null), []);
 
-  // Birim fiyat (TL/m³) — persisted
+  // Birim fiyat (TL/dm³) — persisted
   const handleBirimFiyatChange = useCallback(val => {
     setBirimFiyat(val); toStorage(BIRIM_FIYAT_KEY, val);
   }, []);
@@ -1431,16 +1465,69 @@ export default function App() {
     showToast('Kayıt silindi.', 'info');
   }, [showToast]);
 
+  // Backup: export all data to a JSON file
+  const handleExport = useCallback(async () => {
+    const now  = new Date().toISOString();
+    const data = { app: 'tekereste', version: 1, exportedAt: now, orders, kuturHistory, birimFiyat };
+    const name = `tekereste-yedek-${now.slice(0, 10)}.json`;
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const markDone = msg => { setLastBackup(now); toStorage(LAST_BACKUP_KEY, now); showToast(msg, 'success'); };
+
+    try {
+      const file = new File([blob], name, { type: 'application/json' });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Tekin Kerestecilik Yedek' });
+        markDone('Yedek paylaşıldı.');
+        return;
+      }
+    } catch (e) {
+      if (e?.name === 'AbortError') return; // user closed the share sheet
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    markDone('Yedek dosyası indirildi.');
+  }, [orders, kuturHistory, birimFiyat, showToast]);
+
+  // Backup: restore from a JSON file (replaces current data after confirmation)
+  const handleImport = useCallback(async file => {
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { data = null; }
+    const validOrder = o => o && typeof o === 'object' && o.customer && Array.isArray(o.items)
+      && typeof o.totalVolume === 'number' && typeof o.totalPrice === 'number';
+    const validKutur = r => r && typeof r === 'object' && Array.isArray(r.items);
+    if (!data || data.app !== 'tekereste' || !Array.isArray(data.orders) || !Array.isArray(data.kuturHistory)
+      || !data.orders.every(validOrder) || !data.kuturHistory.every(validKutur)) {
+      showToast('Geçersiz yedek dosyası!', 'error');
+      return;
+    }
+    const ok = window.confirm(
+      `Yedekte ${data.orders.length} sipariş ve ${data.kuturHistory.length} kutur kaydı var.\n\n` +
+      'Telefondaki mevcut kayıtlar bu yedekle DEĞİŞTİRİLECEK. Devam edilsin mi?'
+    );
+    if (!ok) return;
+    setOrders(data.orders);             toStorage(ORDERS_KEY, data.orders);
+    setKuturHistory(data.kuturHistory); toStorage(KUTUR_KEY, data.kuturHistory);
+    if (data.birimFiyat != null && data.birimFiyat !== '') {
+      const bf = String(data.birimFiyat);
+      setBirimFiyat(bf); toStorage(BIRIM_FIYAT_KEY, bf);
+    }
+    showToast('Yedek geri yüklendi.', 'success');
+  }, [showToast]);
+
   return (
     <ThemeCtx.Provider value={activeTheme}>
       {showSplash && <SplashScreen fading={splashFading} />}
       <div style={{ minHeight: '100dvh' }}>
-        {toast && <Toast key={toast.id} message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+        {toast && <Toast key={toast.id} message={toast.message} type={toast.type} onClose={closeToast} />}
         <BrandHeader themeId={themeId} onThemeChange={handleThemeChange} />
         <main className="max-w-lg mx-auto px-4">
           {activeTab === 'new'     && <NewOrderView onSave={handleSaveOrder} showToast={showToast} birimFiyat={birimFiyat} onBirimFiyatChange={handleBirimFiyatChange} />}
           {activeTab === 'kutur'   && <KuturView kuturHistory={kuturHistory} onKuturSave={handleKuturSave} onKuturDelete={handleKuturDelete} showToast={showToast} />}
-          {activeTab === 'history' && <HistoryView orders={orders} onDelete={handleDeleteOrder} onComplete={handleCompleteOrder} onTogglePaid={handleTogglePaid} showToast={showToast} />}
+          {activeTab === 'history' && <HistoryView orders={orders} onDelete={handleDeleteOrder} onComplete={handleCompleteOrder} onTogglePaid={handleTogglePaid} showToast={showToast} onExport={handleExport} onImport={handleImport} lastBackup={lastBackup} />}
         </main>
         <BottomNav activeTab={activeTab} onTabChange={setActiveTab} />
       </div>

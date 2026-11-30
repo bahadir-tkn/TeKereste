@@ -173,6 +173,12 @@ input[type=number] { -moz-appearance: textfield; }
   box-shadow: 0 0 0 3px var(--ring-color, rgba(16,185,129,0.15));
 }
 
+/* Placeholder ("0") should not look like an entered value */
+.input-modern::placeholder {
+  color: currentColor;
+  opacity: 0.25;
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════ */
 /*  TAB NAVIGATION — Smooth indicator                                       */
 /* ═══════════════════════════════════════════════════════════════════════════ */
